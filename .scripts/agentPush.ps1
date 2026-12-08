@@ -59,12 +59,15 @@ if ($unpushed) {
   "Folded $($unpushed.Count) checkpoint commit(s)."
 }
 
-# Stage every change by path, then commit and push.
-$paths = @(git status --porcelain=v1 -z | ForEach-Object { $_ -split "`0" } | Where-Object { $_ } |
-  ForEach-Object { $_.Substring(3) })
-if (-not $paths) { throw 'Nothing to commit.' }
-git add -- @paths
-if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
+# Stage every change by path, then commit and push. Entries already fully staged (work-tree column
+# blank) are skipped: git add refuses a staged removal whose path is now in .gitignore.
+$entries = @(git status --porcelain=v1 -z | ForEach-Object { $_ -split "`0" } | Where-Object { $_ })
+if (-not $entries) { throw 'Nothing to commit.' }
+$paths = @($entries | Where-Object { $_[1] -ne ' ' } | ForEach-Object { $_.Substring(3) })
+if ($paths) {
+  git add -- @paths
+  if ($LASTEXITCODE -ne 0) { throw 'git add failed.' }
+}
 git commit -q -F $message
 if ($LASTEXITCODE -ne 0) { throw 'git commit failed.' }
 $branch = git branch --show-current
